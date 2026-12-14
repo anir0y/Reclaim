@@ -1,0 +1,4 @@
+.build/
+Reclaim.app/
+dist/
+.DS_Store
