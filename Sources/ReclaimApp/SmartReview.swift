@@ -365,7 +365,12 @@ enum AIReview {
 
     // MARK: - Local CLI Transport (Claude / Agy / Codex)
 
-    private static func runLocalCLI(provider: AIProvider, system: String, facts: String) async throws -> String {
+    private static func runLocalCLI(
+        provider: AIProvider,
+        system: String,
+        facts: String,
+        stripAnthropicKey: Bool = false
+    ) async throws -> String {
         guard let executable = provider.executableURL else {
             throw ReviewError.cliNotFound(provider.displayName)
         }
@@ -391,7 +396,7 @@ enum AIReview {
             arguments = ["-p", "--output-format", "text", "--no-session-persistence", "--tools", "", "--system-prompt", system]
             stdinText = facts
         case .agy:
-            arguments = ["-p", "--output-format", "text", "--disable-slash-commands", "--mode", "plan", combinedPrompt]
+            arguments = ["--output-format", "text", "--disable-slash-commands", "-p", combinedPrompt]
             stdinText = nil
         case .codex:
             arguments = ["exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-o", tempOutput!.path, "-"]
@@ -415,6 +420,9 @@ enum AIReview {
         env["PATH"] = (extraPaths + [existingPath]).filter { !$0.isEmpty }.joined(separator: ":")
         env["NO_COLOR"] = "1"
         env["TERM"] = "dumb"
+        if stripAnthropicKey {
+            env.removeValue(forKey: "ANTHROPIC_API_KEY")
+        }
 
         let process = Process()
         process.executableURL = executable
@@ -436,57 +444,73 @@ enum AIReview {
             process.standardInput = FileHandle.nullDevice
         }
 
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                DispatchQueue.global(qos: .userInitiated).async {
-                    do {
-                        try process.run()
-                        let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-                        let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-                        process.waitUntilExit()
+        do {
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        do {
+                            try process.run()
+                            let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+                            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                            process.waitUntilExit()
 
-                        if process.terminationReason == .uncaughtSignal {
-                            continuation.resume(throwing: CancellationError())
-                            return
-                        }
+                            if process.terminationReason == .uncaughtSignal {
+                                continuation.resume(throwing: CancellationError())
+                                return
+                            }
 
-                        if process.terminationStatus != 0 {
-                            let errStr = String(decoding: errData, as: UTF8.self)
-                                .trimmingCharacters(in: .whitespacesAndNewlines)
-                            let outStr = String(decoding: outData, as: UTF8.self)
-                                .trimmingCharacters(in: .whitespacesAndNewlines)
-                            let detail = !errStr.isEmpty ? errStr : outStr
-                            let snippet = String(detail.prefix(220))
-                            continuation.resume(throwing: ReviewError.cliFailed(
-                                snippet.isEmpty
-                                    ? "\(provider.displayName) exited with code \(process.terminationStatus)."
-                                    : "\(provider.displayName): \(snippet)"
-                            ))
-                            return
-                        }
+                            if process.terminationStatus != 0 {
+                                let errStr = String(decoding: errData, as: UTF8.self)
+                                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                                let outStr = String(decoding: outData, as: UTF8.self)
+                                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                                let combined = [errStr, outStr].filter { !$0.isEmpty }.joined(separator: "\n")
+                                let bestLine = combined
+                                    .split(separator: "\n")
+                                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                                    .last(where: { $0.hasPrefix("ERROR:") || $0.hasPrefix("Error:") || $0.localizedCaseInsensitiveContains("invalid api key") })
+                                    ?? combined
+                                let snippet = String(bestLine.prefix(240))
+                                continuation.resume(throwing: ReviewError.cliFailed(
+                                    snippet.isEmpty
+                                        ? "\(provider.displayName) exited with code \(process.terminationStatus)."
+                                        : "\(provider.displayName): \(snippet)"
+                                ))
+                                return
+                            }
 
-                        let rawText: String
-                        if let tempOutput,
-                           let fileText = try? String(contentsOf: tempOutput, encoding: .utf8),
-                           !fileText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            rawText = fileText
-                        } else {
-                            rawText = String(decoding: outData, as: UTF8.self)
-                        }
+                            let rawText: String
+                            if let tempOutput,
+                               let fileText = try? String(contentsOf: tempOutput, encoding: .utf8),
+                               !fileText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                rawText = fileText
+                            } else {
+                                rawText = String(decoding: outData, as: UTF8.self)
+                            }
 
-                        let cleaned = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !cleaned.isEmpty else {
-                            continuation.resume(throwing: ReviewError.invalid)
-                            return
+                            let cleaned = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !cleaned.isEmpty else {
+                                continuation.resume(throwing: ReviewError.invalid)
+                                return
+                            }
+                            continuation.resume(returning: cleaned)
+                        } catch {
+                            continuation.resume(throwing: ReviewError.cliFailed("\(provider.displayName) failed to launch: \(error.localizedDescription)"))
                         }
-                        continuation.resume(returning: cleaned)
-                    } catch {
-                        continuation.resume(throwing: ReviewError.cliFailed("\(provider.displayName) failed to launch: \(error.localizedDescription)"))
                     }
                 }
+            } onCancel: {
+                if process.isRunning { process.terminate() }
             }
-        } onCancel: {
-            if process.isRunning { process.terminate() }
+        } catch let error as ReviewError {
+            if provider == .claude,
+               !stripAnthropicKey,
+               ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"] != nil,
+               case .cliFailed(let detail) = error,
+               detail.localizedCaseInsensitiveContains("invalid api key") {
+                return try await runLocalCLI(provider: provider, system: system, facts: facts, stripAnthropicKey: true)
+            }
+            throw error
         }
     }
 }
