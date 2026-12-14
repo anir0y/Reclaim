@@ -4,7 +4,8 @@ import ReclaimCore
 struct QueueReviewSheet: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("nvidiaReviews") private var cloud = false
+    @AppStorage("nvidiaReviews") private var aiEnabled = true
+    @AppStorage(AIProvider.defaultsKey) private var providerRaw = AIProvider.current.rawValue
     @State private var findings: [QueueFinding]?
     @State private var reviewed: [ReviewTarget] = []
     @State private var acknowledged = false
@@ -13,6 +14,10 @@ struct QueueReviewSheet: View {
     @State private var issue: String?
     @State private var asking = false
     @State private var expanded = false
+
+    private var provider: AIProvider {
+        AIProvider(rawValue: providerRaw) ?? AIProvider.current
+    }
 
     private var targets: [ReviewTarget] {
         state.cleanupSelection.map { ReviewTarget(path: $0.0, bytes: $0.1) }
@@ -37,7 +42,7 @@ struct QueueReviewSheet: View {
                 }.font(uiFont(13, .medium))
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        if cloud {
+                        if aiEnabled {
                             aiPanel(findings)
                         }
                         Text("These warnings are based on file names and locations. Some saves may be missed, so check your backups before continuing.")
@@ -84,7 +89,7 @@ struct QueueReviewSheet: View {
             findings = result
         }
         .task(id: asking) {
-            guard asking, let findings, cloud, reviewed == targets else { return }
+            guard asking, let findings, aiEnabled, reviewed == targets else { return }
             let snapshot = reviewed
             do {
                 let text = try await AIReview.reviewQueue(findings, names: includeNames)
@@ -109,12 +114,28 @@ struct QueueReviewSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("AI review", systemImage: "sparkles").font(uiFont(13, .semibold))
+                Menu {
+                    ForEach(AIProvider.allCases) { p in
+                        Button {
+                            providerRaw = p.rawValue
+                            invalidate()
+                        } label: {
+                            Text(p.displayName + (p.isAvailable ? "" : " (unavailable)"))
+                        }
+                    }
+                } label: {
+                    Label(provider.displayName, systemImage: provider.isLocalCLI ? "terminal" : "cloud")
+                        .font(uiFont(11.5, .medium))
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .disabled(asking)
                 Spacer()
                 if asking {
                     ProgressView().controlSize(.small)
                     Button("Stop") { asking = false }
                 } else if answer == nil {
-                    Button("Ask an AI", systemImage: "sparkles") {
+                    Button("Ask \(provider.shortName)", systemImage: "sparkles") {
                         issue = nil
                         expanded = false
                         acknowledged = false

@@ -164,8 +164,13 @@ final class SmartCleanup {
 struct SmartCleanupView: View {
     @Environment(AppState.self) var state
     @AppStorage("triageNames") private var names = true
-    @State private var keySaved = false
+    @AppStorage(AIProvider.defaultsKey) private var providerRaw = AIProvider.current.rawValue
+    @State private var providerReady = false
     @State private var dropping = false
+
+    private var provider: AIProvider {
+        AIProvider(rawValue: providerRaw) ?? AIProvider.current
+    }
 
     private var model: SmartCleanup { state.smart }
 
@@ -196,7 +201,15 @@ struct SmartCleanupView: View {
             model.scan(files)
             return true
         } isTargeted: { dropping = $0 }
-        .onAppear { keySaved = (try? ReviewKey.read()) != nil }
+        .onAppear {
+            if UserDefaults.standard.string(forKey: AIProvider.defaultsKey) == nil {
+                providerRaw = AIProvider.current.rawValue
+            }
+            providerReady = provider.isAvailable
+        }
+        .onChange(of: providerRaw) { _, _ in
+            providerReady = provider.isAvailable
+        }
     }
 
     private var results: some View {
@@ -215,14 +228,30 @@ struct SmartCleanupView: View {
                     ProgressView(value: Double(model.asked), total: Double(max(1, model.total)))
                         .frame(width: 90).tint(Theme.accent)
                     Button("Stop") { model.stop() }
-                } else if keySaved {
+                } else if providerReady {
+                    Menu {
+                        ForEach(AIProvider.allCases) { p in
+                            Button {
+                                providerRaw = p.rawValue
+                            } label: {
+                                Text(p.displayName + (p.isAvailable ? "" : " (unavailable)"))
+                            }
+                        }
+                    } label: {
+                        Label(provider.shortName, systemImage: provider.isLocalCLI ? "terminal" : "cloud")
+                            .font(uiFont(12, .medium))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("Choose AI provider")
+
                     Toggle("Send names", isOn: $names).toggleStyle(.checkbox).font(uiFont(12))
                         .help("Send file names and folders to the AI. Without them it sees only types, sizes and dates.")
-                    Button("Ask an AI", systemImage: "sparkles") { model.ask(names: names) }
+                    Button("Ask \(provider.shortName)", systemImage: "sparkles") { model.ask(names: names) }
                         .buttonStyle(.reclaim(.primary))
                 } else {
                     Button("Set up AI", systemImage: "sparkles") { state.showSettings = true }
-                        .help("Add an OpenRouter key in Settings to have an AI sort these.")
+                        .help("Configure Claude, Agy, Codex, or OpenRouter in Settings.")
                 }
                 Button("Rescan", systemImage: "arrow.clockwise") { model.scan() }
                     .buttonStyle(.reclaim(.icon)).help("Rescan").disabled(model.asking)
