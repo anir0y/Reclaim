@@ -78,6 +78,8 @@ struct SettingsView: View {
                         .background(Theme.cardHi, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .card()
+
+                AuthorSummaryCard()
             }
             .padding(.horizontal, 28)
             .padding(.bottom, 24)

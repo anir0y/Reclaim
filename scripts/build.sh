@@ -73,7 +73,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
       <key>NSRequiredContext</key><dict/>
     </dict>
   </array>
-  <key>NSHumanReadableCopyright</key><string>© $(date +%Y) Reclaim. GPL-3.0.</string>
+  <key>NSHumanReadableCopyright</key><string>© $(date +%Y) Animesh Roy (@anir0y). GPL-3.0.</string>
 </dict></plist>
 PLIST
 

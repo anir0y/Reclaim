@@ -45,19 +45,28 @@ extension Color {
     }
 }
 
-// MARK: - Native macOS Minimal Theme
+// MARK: - Elevated macOS Craft Theme
 
 enum Theme {
-    /// Brand accent: crisp macOS Teal
+    /// Brand accent: refined Teal-Emerald
     static let accent = Color.adaptive(light: 0x0D9488, dark: 0x2DD4BF)
+    static let accentSecondary = Color.adaptive(light: 0x059669, dark: 0x34D399)
     static let ember = Color.adaptive(light: 0xEA580C, dark: 0xFB923C)
 
-    /// Semantic surfaces
-    static let bg = Color(nsColor: .windowBackgroundColor)
-    static let sidebar = Color(nsColor: .underPageBackgroundColor)
-    static let card = Color(nsColor: .controlBackgroundColor)
-    static let cardHi = Color.adaptive(light: 0x000000, dark: 0xFFFFFF, opacity: 0.05)
-    static let line = Color(nsColor: .separatorColor).opacity(0.6)
+    static var brandGradient: LinearGradient {
+        LinearGradient(
+            colors: [accent, accentSecondary],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
+    /// Layered semantic surfaces (clear separation between canvas, sidebar, and elevated cards)
+    static let bg = Color.adaptive(light: 0xF6F7F9, dark: 0x0F1115)
+    static let sidebar = Color.adaptive(light: 0xEEF0F4, dark: 0x13161C)
+    static let card = Color.adaptive(light: 0xFFFFFF, dark: 0x181B22)
+    static let cardHi = Color.adaptive(light: 0x0F172A, dark: 0xFFFFFF, opacity: 0.045)
+    static let line = Color.adaptive(light: 0x0F172A, dark: 0xFFFFFF, opacity: 0.09)
 
     /// Semantic text hierarchy
     static let text2 = Color.secondary

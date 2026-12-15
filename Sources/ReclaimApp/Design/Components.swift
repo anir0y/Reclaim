@@ -10,12 +10,12 @@ struct CardStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(padding)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Theme.line, lineWidth: 1)
             )
-            .shadow(color: .black.opacity(scheme == .dark ? 0.14 : 0.04), radius: 4, y: 1)
+            .shadow(color: .black.opacity(scheme == .dark ? 0.22 : 0.045), radius: scheme == .dark ? 8 : 6, y: 2)
     }
 }
 
@@ -38,14 +38,14 @@ extension View {
     /// Clean pinned action bar at the bottom of a screen (never overlaps scroll content).
     func floatingSelection() -> some View {
         VStack(spacing: 0) {
-            Divider()
+            Rectangle().fill(Theme.line).frame(height: 1)
             self
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 13)
                 .frame(maxWidth: 1080)
                 .frame(maxWidth: .infinity)
         }
-        .background(.bar)
+        .background(.ultraThinMaterial)
     }
 }
 
@@ -268,7 +268,7 @@ struct Counter: View {
     }
 }
 
-// MARK: - Compact Linear Progress Bar (for Disk / Compression meters)
+// MARK: - Compact Linear & Ring Progress Meters
 
 struct LinearMeter: View {
     let fraction: Double
@@ -280,12 +280,44 @@ struct LinearMeter: View {
             let clamped = min(1, max(0, fraction))
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.primary.opacity(0.10))
+                    .fill(Color.primary.opacity(0.09))
                 Capsule()
                     .fill(tint)
                     .frame(width: max(clamped > 0 ? height : 0, geo.size.width * clamped))
             }
         }
         .frame(height: height)
+    }
+}
+
+struct StorageRing: View {
+    let fraction: Double
+    let tint: Color
+    var size: CGFloat = 74
+    var lineWidth: CGFloat = 8
+
+    var body: some View {
+        let clamped = min(1, max(0, fraction))
+        ZStack {
+            Circle()
+                .stroke(Color.primary.opacity(0.08), lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: clamped)
+                .stroke(
+                    LinearGradient(colors: [tint, tint.opacity(0.75)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .animation(.snappy(duration: 0.6), value: clamped)
+            VStack(spacing: 1) {
+                Text("\(Int((clamped * 100).rounded()))%")
+                    .font(uiFont(size * 0.24, .bold))
+                    .monospacedDigit()
+                Text("used")
+                    .font(uiFont(size * 0.13, .medium))
+                    .foregroundStyle(Theme.text3)
+            }
+        }
+        .frame(width: size, height: size)
     }
 }

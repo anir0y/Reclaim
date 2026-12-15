@@ -12,6 +12,7 @@ enum Tool: String, CaseIterable, Identifiable {
     case archives = "Archives"
     case history = "Recently Removed"
     case settings = "Settings"
+    case author = "Author"
 
     var id: String { rawValue }
 
@@ -27,6 +28,23 @@ enum Tool: String, CaseIterable, Identifiable {
         case .archives: "doc.zipper"
         case .history: "clock.arrow.circlepath"
         case .settings: "gearshape"
+        case .author: "person.crop.circle"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .cleanUp: "Safely reclaim space from caches, logs, and old build folders"
+        case .smart: "Triage Downloads, Desktop, and leftovers with local AI or rules"
+        case .apps: "Remove apps cleanly along with their support files and caches"
+        case .large: "Inspect files over 100 MB with Quick Look previews"
+        case .duplicates: "Find byte-for-byte duplicate files while protecting originals"
+        case .storage: "Explore your home folder by actual APFS disk footprint"
+        case .compress: "Create integrity-verified 7-Zip archives without touching originals"
+        case .archives: "Browse and verify your compression history"
+        case .history: "Restore items moved to Trash or purge them permanently"
+        case .settings: "Appearance, local AI CLI providers, permissions, and exclusions"
+        case .author: "Built by \(AuthorInfo.name) (\(AuthorInfo.handle))"
         }
     }
 }
@@ -134,19 +152,23 @@ struct MainView: View {
     var body: some View {
         HStack(spacing: 0) {
             SidebarView(tool: $tool)
-                .frame(width: 224)
+                .frame(width: 232)
                 .background(Theme.sidebar)
 
-            Divider()
+            Rectangle()
+                .fill(Theme.line)
+                .frame(width: 1)
 
             VStack(spacing: 0) {
                 headerBar
+                Rectangle().fill(Theme.line).frame(height: 1)
                 contentView
+                    .padding(.top, 16)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.bg)
             .overlay(alignment: .top) {
-                Toast().padding(.top, 10)
+                Toast().padding(.top, 12)
             }
         }
         .tint(Theme.accent)
@@ -183,15 +205,29 @@ struct MainView: View {
     }
 
     private var headerBar: some View {
-        HStack(spacing: 12) {
-            Text((tool ?? .cleanUp).rawValue)
-                .font(uiFont(22, .semibold))
-                .tracking(-0.4)
-            Spacer()
-            if (tool ?? .cleanUp) == .cleanUp, let date = state.lastScan, !state.scanning {
-                Text("Last scan " + date.formatted(date: .omitted, time: .shortened))
+        let active = tool ?? .cleanUp
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(active.rawValue)
+                    .font(uiFont(21, .bold))
+                    .tracking(-0.4)
+                Text(active.subtitle)
                     .font(uiFont(12))
                     .foregroundStyle(Theme.text2)
+                    .lineLimit(1)
+            }
+            Spacer()
+            if active == .cleanUp, let date = state.lastScan, !state.scanning {
+                HStack(spacing: 5) {
+                    Circle().fill(Theme.safe).frame(width: 6, height: 6)
+                    Text("Scanned " + date.formatted(date: .omitted, time: .shortened))
+                        .font(uiFont(11.5, .medium))
+                        .foregroundStyle(Theme.text2)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Theme.card, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1))
             }
         }
         .padding(.horizontal, 28)
@@ -212,6 +248,7 @@ struct MainView: View {
         case .archives: ArchivesView { tool = .compress }
         case .history: HistoryView()
         case .settings: SettingsView()
+        case .author: AuthorView()
         }
     }
 }

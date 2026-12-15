@@ -38,6 +38,12 @@ reclaim putback last         # restore the last removed item
 reclaim status               # disk, memory, and permission status
 ```
 
+## Author
+
+**Animesh Roy** ([@anir0y](https://github.com/anir0y))
+- GitHub: [github.com/anir0y](https://github.com/anir0y)
+- X: [x.com/anir0y](https://x.com/anir0y)
+
 ## License
 
 Licensed under the [GNU General Public License v3.0](LICENSE).

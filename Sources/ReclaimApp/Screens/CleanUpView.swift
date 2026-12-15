@@ -14,14 +14,47 @@ struct StorageBreakdown: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                let measured = state.slices.values.reduce(0, +)
-                Counter(bytes: state.measuring ? min(measured, state.disk.used) : state.disk.used, size: 24, fullSizeUnit: true)
-                Text("of \(FS.format(state.disk.total)) \(state.measuring ? "measured" : "used")")
-                    .font(uiFont(13))
-                    .foregroundStyle(Theme.text2)
+        let usedFraction = Double(state.disk.used) / Double(max(1, state.disk.total))
+        let ringTint: Color = usedFraction > 0.88 ? Theme.danger : usedFraction > 0.72 ? Theme.review : Theme.accent
+        let measured = state.slices.values.reduce(0, +)
+
+        VStack(alignment: .leading, spacing: 16) {
+            // Top dashboard strip: Ring gauge + metrics + Rescan
+            HStack(alignment: .center, spacing: 18) {
+                StorageRing(fraction: usedFraction, tint: ringTint, size: 70, lineWidth: 7.5)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Counter(
+                            bytes: state.measuring ? min(measured, state.disk.used) : state.disk.used,
+                            size: 26,
+                            fullSizeUnit: true
+                        )
+                        Text("of \(FS.format(state.disk.total)) \(state.measuring ? "measured" : "used")")
+                            .font(uiFont(13))
+                            .foregroundStyle(Theme.text2)
+                    }
+
+                    HStack(spacing: 10) {
+                        metricBadge(
+                            icon: "internaldrive",
+                            label: "Available",
+                            value: FS.format(state.disk.free),
+                            tint: Theme.safe
+                        )
+                        if state.lastScan != nil {
+                            metricBadge(
+                                icon: "sparkles",
+                                label: "Safe to clear",
+                                value: FS.format(state.safeTotal),
+                                tint: Theme.accent
+                            )
+                        }
+                    }
+                }
+
                 Spacer()
+
                 Button(state.measuring ? "Measuring…" : "Rescan", systemImage: "arrow.clockwise") {
                     state.measureBreakdown()
                     state.scan()
@@ -30,34 +63,40 @@ struct StorageBreakdown: View {
                 .keyboardShortcut("r", modifiers: .command)
             }
 
+            // Dynamic hover / status line
             HStack(spacing: 7) {
                 if state.measuring {
                     ProgressView().controlSize(.mini)
                     Text("Calculating").font(uiFont(12, .medium))
-                    Text(shortPath(state.measuringPath)).font(mono(11)).foregroundStyle(Theme.text3)
-                        .lineLimit(1).truncationMode(.middle)
+                    Text(shortPath(state.measuringPath))
+                        .font(mono(11))
+                        .foregroundStyle(Theme.text3)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 } else if let group = legend.first(where: { $0.id == state.hovered }) {
-                    Image(systemName: group.symbol).foregroundStyle(Theme.color(group.id))
-                    Text(group.name).font(uiFont(12, .medium))
+                    Circle().fill(Theme.color(group.id)).frame(width: 8, height: 8)
+                    Text(group.name).font(uiFont(12, .semibold))
                     let amount = state.bytes(for: group.id)
                     let partial = state.partialGroups.contains(group.id)
                     Text(partial && amount == 0 ? "—" : (partial ? "≥ " : "") + FS.format(amount))
-                        .font(mono(11)).foregroundStyle(Theme.text2)
+                        .font(mono(11.5, .medium))
+                        .foregroundStyle(Theme.text2)
                     ViewThatFits(in: .horizontal) {
-                        Text(group.blurb).fixedSize()
-                        Text("Click to explore").fixedSize()
+                        Text("· " + group.blurb).fixedSize()
+                        Text("· Click to explore").fixedSize()
                         Color.clear.frame(width: 0)
                     }
-                    .font(uiFont(12))
+                    .font(uiFont(11.5))
                     .foregroundStyle(Theme.text3)
                 } else {
-                    Text("\(FS.format(state.disk.free)) available")
-                        .font(uiFont(12))
-                        .foregroundStyle(Theme.text2)
+                    Text("Hover or click any segment below to inspect what’s taking up space.")
+                        .font(uiFont(11.5))
+                        .foregroundStyle(Theme.text3)
                 }
             }
             .frame(height: 16)
 
+            // Segmented horizontal storage bar
             GeometryReader { proxy in
                 let bar = StorageBar(
                     segments: state.segments,
@@ -83,8 +122,9 @@ struct StorageBreakdown: View {
                         selectedGroup = legend.first { $0.id == id }
                     }
             }
-            .frame(height: 22)
+            .frame(height: 24)
 
+            // Category legend grid
             LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
                 ForEach(legend) { g in
                     let done = g.id == Breakdown.otherID || state.slicesDone.contains(g.id)
@@ -92,12 +132,12 @@ struct StorageBreakdown: View {
                         state.hovered = nil
                         selectedGroup = g
                     } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 7) {
                             Circle()
                                 .fill(Theme.color(g.id))
                                 .frame(width: 8, height: 8)
                             Text(g.name)
-                                .font(uiFont(12.5))
+                                .font(uiFont(12.5, state.hovered == g.id ? .medium : .regular))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
                             Spacer(minLength: 4)
@@ -111,10 +151,10 @@ struct StorageBreakdown: View {
                                 .font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(state.hovered == g.id ? Theme.color(g.id) : Theme.text3)
                         }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 5.5)
                         .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(state.hovered == g.id ? Theme.cardHi : .clear)
                         )
                         .contentShape(Rectangle())
@@ -126,10 +166,10 @@ struct StorageBreakdown: View {
                     }
                 }
             }
-            .padding(.horizontal, -6)
+            .padding(.horizontal, -7)
 
             Text(state.partialGroups.isEmpty
-                 ? "Storage estimates reflect actual APFS disk usage and may differ slightly from System Settings."
+                 ? "Sizes reflect real APFS disk usage and may differ slightly from System Settings."
                  : "Some protected folders couldn’t be read. A ≥ means the folder uses at least that much space.")
                 .font(uiFont(11))
                 .foregroundStyle(Theme.text3)
@@ -138,6 +178,23 @@ struct StorageBreakdown: View {
         .sheet(item: $selectedGroup) { group in
             CategoryBrowser(group: group, reviewQueue: reviewQueue)
         }
+    }
+
+    private func metricBadge(icon: String, label: String, value: String, tint: Color) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(tint)
+            Text(label)
+                .font(uiFont(11))
+                .foregroundStyle(Theme.text2)
+            Text(value)
+                .font(mono(11, .semibold))
+                .foregroundStyle(.primary)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(Theme.cardHi, in: Capsule())
     }
 }
 
@@ -155,7 +212,7 @@ struct CleanUpView: View {
         VStack(spacing: 0) {
             ScrollViewReader { reader in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 18) {
                         StorageBreakdown {
                             withAnimation(.snappy) { reader.scrollTo("deleteQueue", anchor: .top) }
                         }
@@ -226,13 +283,13 @@ struct SelectionSummary: View {
         let count = state.cleanupSelection.count
         HStack(spacing: 14) {
             Image(systemName: "trash")
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Theme.danger)
-                .frame(width: 34, height: 34)
-                .background(Theme.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .frame(width: 36, height: 36)
+                .background(Theme.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(FS.format(state.selectedTotal)).font(uiFont(16, .semibold)).monospacedDigit()
-                Text("\(count) \(count == 1 ? "item" : "items") selected")
+                Text(FS.format(state.selectedTotal)).font(uiFont(16, .bold)).monospacedDigit()
+                Text("\(count) \(count == 1 ? "item" : "items") ready for Trash")
                     .font(uiFont(12))
                     .foregroundStyle(Theme.text2)
             }
@@ -259,8 +316,17 @@ struct SelectionSummary: View {
 // MARK: - Cleanup Group & Rows
 
 struct CleanupGroup: View {
+    @Environment(AppState.self) var state
     let categories: [CleanCategory]
     let review: Bool
+
+    private var allPaths: [String] {
+        categories.flatMap { $0.items.map(\.path) }.filter { !state.queue.overlaps($0) }
+    }
+
+    private var allSelected: Bool {
+        !allPaths.isEmpty && allPaths.allSatisfy { state.selected.contains($0) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -270,8 +336,19 @@ struct CleanupGroup: View {
                 Text(review ? "Review before removing" : "Safe to remove")
                     .font(uiFont(14.5, .semibold))
                 Spacer()
+                if !allPaths.isEmpty {
+                    Button(allSelected ? "Clear" : "Select all") {
+                        if allSelected {
+                            state.selected.subtract(allPaths)
+                        } else {
+                            state.selected.formUnion(allPaths)
+                        }
+                    }
+                    .buttonStyle(.reclaim(.plain, size: .small))
+                    .foregroundStyle(Theme.accent)
+                }
                 Text(FS.format(categories.reduce(0) { $0 + $1.total }))
-                    .font(mono(12, .medium))
+                    .font(mono(12, .semibold))
                     .foregroundStyle(Theme.text2)
             }
             VStack(spacing: 0) {
@@ -284,7 +361,7 @@ struct CleanupGroup: View {
             }
             .card(padding: 0)
         }
-        .padding(.top, 4)
+        .padding(.top, 2)
     }
 }
 
@@ -329,11 +406,19 @@ struct CleanRow: View {
                 Image(systemName: categoryIcon)
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(color)
-                    .frame(width: 34, height: 34)
-                    .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .frame(width: 36, height: 36)
+                    .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(category.name).font(uiFont(13.5, .semibold))
+                    HStack(spacing: 6) {
+                        Text(category.name).font(uiFont(13.5, .semibold))
+                        Text("\(category.items.count)")
+                            .font(mono(10, .medium))
+                            .foregroundStyle(Theme.text3)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Theme.cardHi, in: Capsule())
+                    }
                     Text(category.why)
                         .font(uiFont(11.5))
                         .foregroundStyle(Theme.text2)
@@ -349,7 +434,7 @@ struct CleanRow: View {
                     .rotationEffect(.degrees(expanded ? 90 : 0))
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.vertical, 13)
             .contentShape(Rectangle())
             .onTapGesture { withAnimation(.snappy(duration: 0.22)) { expanded.toggle() } }
 
