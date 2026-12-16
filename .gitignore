@@ -3,3 +3,7 @@ Reclaim.app/
 dist/
 .DS_Store
 .claude/
+windows/node_modules/
+windows/dist/
+windows/src-tauri/target/
+windows/src-tauri/gen/
